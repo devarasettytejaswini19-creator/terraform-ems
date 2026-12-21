@@ -1,5 +1,5 @@
 aws_region   = "ap-south-2"
 project_name = "ems"
 environment  = "dev"
-enable_auth  = false
+enable_auth  = true
 alert_email  = ""

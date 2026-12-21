@@ -37,7 +37,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "site" {
 
 locals {
   index_html = templatefile("${path.module}/index.html.tpl", {
-    api_url = var.api_url
+    api_url        = var.api_url
+    cognito_domain = var.cognito_domain
+    client_id      = var.cognito_client_id
   })
 }
 

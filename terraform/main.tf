@@ -7,6 +7,8 @@ locals {
 
 # Storage: S3 site bucket + DynamoDB Employees table + index.html
 module "storage" {
+  cognito_domain    = module.security.cognito_domain
+  cognito_client_id = module.security.cognito_client_id
   source = "./modules/storage"
 
   name_prefix = local.name_prefix

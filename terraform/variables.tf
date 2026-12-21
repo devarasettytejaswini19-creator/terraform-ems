@@ -17,9 +17,9 @@ variable "environment" {
 }
 
 variable "enable_auth" {
-  description = "Protect API routes with the Cognito JWT authorizer. The web page needs a sign-in flow before enabling this."
+  description = "Protect API routes with the Cognito JWT authorizer."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "alert_email" {
