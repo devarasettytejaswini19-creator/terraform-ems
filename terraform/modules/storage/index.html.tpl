@@ -42,7 +42,31 @@
 <div id="profile" hidden><h3>My profile</h3>
 <p><input id="pname" placeholder="Name"> <input id="pdept" placeholder="Department"> <button type="button" id="psave">Save profile</button></p></div>
 <div id="report" hidden><h3>Dashboard report</h3><div id="rbox" style="white-space:pre-line"></div></div>
+<div id="users" hidden><h3>User management</h3><div id="ulist"></div></div>
 <script>
+async function loadUsers(me) {
+  document.getElementById("users").hidden = !isAdmin;
+  if (!isAdmin) { return; }
+  var box = document.getElementById("ulist");
+  var list = await call("GET", "/users");
+  box.textContent = "";
+  list.forEach(function (u) {
+    var row = document.createElement("p");
+    row.textContent = u.email + " | " + (u.roles.join(", ") || "Employee (default)") + " ";
+    if (u.username !== me.empId) {
+      var pick = document.createElement("select");
+      ["Employee", "Manager", "Admin"].forEach(function (r) { pick.add(new Option(r, r)); });
+      pick.value = u.roles[0] || "Employee";
+      var save = document.createElement("button");
+      save.textContent = "Change role";
+      save.onclick = function () { run(function () { return call("PUT", "/users/" + u.username + "/role", { role: pick.value }); }); };
+      row.appendChild(pick);
+      row.appendChild(save);
+    }
+    box.appendChild(row);
+  });
+}
+
 async function loadReport(me) {
   var p = me.profile || {};
   document.getElementById("pname").value = p.name || "";
@@ -154,6 +178,7 @@ async function refresh() {
   await loadLeaves(me);
   await loadAudit();
   await loadReport(me);
+  await loadUsers(me);
   document.getElementById("form").hidden = !isAdmin;
   document.getElementById("list").hidden = !canList;
   if (canList) { await load(); }

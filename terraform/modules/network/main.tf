@@ -6,6 +6,8 @@ locals {
     "GET /audit",
     "PUT /me",
     "GET /report",
+    "GET /users",
+    "PUT /users/{username}/role",
     "GET /me",
     "POST /me/resume-url",
     "GET /employees",
