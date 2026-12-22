@@ -216,8 +216,40 @@ def extras(event, route):
     return _resp(200, out)
 
 
+def users(event, route):
+    if "Admin" not in _roles(event):
+        return _resp(403, {"error": "forbidden"})
+    idp = boto3.client("cognito-idp")
+    pool = _claims(event)["iss"].rsplit("/", 1)[1]
+    found = []
+    for page in idp.get_paginator("list_users").paginate(UserPoolId=pool):
+        found += page["Users"]
+    if route == "GET /users":
+        out = []
+        for u in found:
+            attrs = {x["Name"]: x["Value"] for x in u["Attributes"]}
+            groups = idp.admin_list_groups_for_user(UserPoolId=pool, Username=u["Username"])["Groups"]
+            out.append({"username": u["Username"], "email": attrs.get("email", ""),
+                        "roles": [g["GroupName"] for g in groups]})
+        return _resp(200, out)
+    name = event["pathParameters"]["username"]
+    role = (_body(event) or {}).get("role")
+    if role not in ("Employee", "Manager", "Admin"):
+        return _resp(400, {"error": "bad role"})
+    if name == _claims(event).get("sub"):
+        return _resp(403, {"error": "you cannot change your own role"})
+    if name not in [u["Username"] for u in found]:
+        return _resp(404, {"error": "user not found"})
+    idp.admin_add_user_to_group(UserPoolId=pool, Username=name, GroupName=role)
+    for other in {"Employee", "Manager", "Admin"} - {role}:
+        idp.admin_remove_user_from_group(UserPoolId=pool, Username=name, GroupName=other)
+    return _resp(200, {"role": role})
+
+
 def handler(event, context):
     route = event.get("routeKey")
+    if "/users" in str(route):
+        return users(event, route)
     if route in ("PUT /me", "GET /report"):
         return extras(event, route)
     if "/leaves" in str(route):
@@ -260,7 +292,7 @@ def handler(event, context):
             kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
         return _resp(200, sorted(items, key=lambda i: i["empId"], reverse=True)[:50])
     body = _body(event)
-    target = (event.get("pathParameters") or {}).get("empId") or (body if isinstance(body, dict) else {}).get("empId", "")
+    target = (event.get("pathParameters") or {}).get("username") or (event.get("pathParameters") or {}).get("empId") or (body if isinstance(body, dict) else {}).get("empId", "")
     if str(target).startswith("AUDIT#"):
         return _resp(403, {"error": "audit records cannot be changed"})
     res = _inner(event, context)
