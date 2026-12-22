@@ -71,7 +71,7 @@ resource "aws_cognito_user_pool" "main" {
   auto_verified_attributes = ["email"]
 
   admin_create_user_config {
-    allow_admin_create_user_only = true
+    allow_admin_create_user_only = false
   }
 
   password_policy {
@@ -89,7 +89,7 @@ resource "aws_cognito_user_pool_client" "web" {
 
   generate_secret = false
 
-  explicit_auth_flows = [
+  explicit_auth_flows = ["ALLOW_ADMIN_USER_PASSWORD_AUTH", 
     "ALLOW_USER_SRP_AUTH",
     "ALLOW_REFRESH_TOKEN_AUTH",
   ]
