@@ -53,7 +53,7 @@ To remove everything, empty the site and resume buckets, run `terraform destroy`
 
 ## Known limitations
 
-- Admin cannot manage login accounts or roles from the web page.
+- Admin user management code is included but untested. It needs Cognito permissions added to the Lambda role.
 - Uploaded resumes cannot be viewed or downloaded from the web page.
 - A resume is marked as uploaded when the upload link is issued, not when the file arrives.
 - Admin password sign-in is enabled for command-line testing and should be disabled for production.
