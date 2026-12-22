@@ -1,5 +1,13 @@
 locals {
   routes = [
+    "POST /leaves",
+    "GET /leaves",
+    "PUT /leaves/{empId}/{leaveId}",
+    "GET /audit",
+    "PUT /me",
+    "GET /report",
+    "GET /me",
+    "POST /me/resume-url",
     "GET /employees",
     "POST /employees",
     "PUT /employees/{empId}",

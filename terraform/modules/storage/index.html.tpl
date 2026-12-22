@@ -12,15 +12,18 @@
   table { border-collapse: collapse; width: 100%; }
   th, td { border-bottom: 1px solid #ddd; padding: .5rem; text-align: left; }
   #msg { min-height: 1.5rem; color: #b00020; }
-</style>
+[hidden] { display: none !important; }</style>
 </head>
 <body>
 <h1>Employee Management System</h1>
 <p>Serverless: CloudFront &rarr; API Gateway &rarr; Lambda &rarr; DynamoDB (deployed with Terraform)</p>
 
-<p><button id="signin">Sign in</button> <button id="signout">Sign out</button></p>
+<p><button id="register">Register</button> <button id="signin">Sign in</button> <button id="signout">Sign out</button></p>
 
-<form id="form">
+<div id="me" hidden><p id="whoami"></p><p>Resume (PDF): <input type="file" id="resume" accept="application/pdf"> <button type="button" id="upload">Upload</button></p></div><div id="leave" hidden><h3>Leave</h3>
+<p>From <input type="date" id="lfrom"> To <input type="date" id="lto"> <input id="lreason" placeholder="Reason"> <button type="button" id="lapply">Apply</button></p>
+<div id="llist"></div></div>
+<form id="form" hidden>
   <input id="empId" placeholder="Employee ID" required>
   <input id="name" placeholder="Name" required>
   <input id="department" placeholder="Department">
@@ -30,12 +33,48 @@
 </form>
 <div id="msg"></div>
 
-<table>
+<table id="list" hidden>
   <thead><tr><th>ID</th><th>Name</th><th>Department</th><th>Role</th><th></th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
 
+<div id="audit" hidden><h3>Audit log</h3><div id="alist"></div></div>
+<div id="profile" hidden><h3>My profile</h3>
+<p><input id="pname" placeholder="Name"> <input id="pdept" placeholder="Department"> <button type="button" id="psave">Save profile</button></p></div>
+<div id="report" hidden><h3>Dashboard report</h3><div id="rbox" style="white-space:pre-line"></div></div>
 <script>
+async function loadReport(me) {
+  var p = me.profile || {};
+  document.getElementById("pname").value = p.name || "";
+  document.getElementById("pdept").value = p.department || "";
+  document.getElementById("profile").hidden = false;
+  var boss = me.roles.indexOf("Admin") >= 0 || me.roles.indexOf("Manager") >= 0;
+  document.getElementById("report").hidden = !boss;
+  if (!boss) { return; }
+  var r = await call("GET", "/report");
+  var lines = ["Employees: " + r.employees, "Resumes uploaded: " + r.resumes,
+    "Leave: " + r.leaves.Pending + " pending, " + r.leaves.Approved + " approved, " + r.leaves.Rejected + " rejected"];
+  Object.keys(r.departments).forEach(function (d) { lines.push(d + ": " + r.departments[d]); });
+  document.getElementById("rbox").textContent = lines.join(String.fromCharCode(10));
+}
+document.addEventListener("click", function (ev) {
+  if (ev.target.id !== "psave") { return; }
+  run(function () { return call("PUT", "/me", { name: val("pname"), department: val("pdept") }); });
+});
+
+async function loadAudit() {
+  document.getElementById("audit").hidden = !isAdmin;
+  if (!isAdmin) { return; }
+  var box = document.getElementById("alist");
+  var list = await call("GET", "/audit");
+  box.textContent = list.length ? "" : "No activity yet.";
+  list.forEach(function (x) {
+    var row = document.createElement("p");
+    row.textContent = x.time + " | " + x.who + " | " + x.action + " | " + x.target;
+    box.appendChild(row);
+  });
+}
+
 var API = "${api_url}";
 var AUTH = "https://${cognito_domain}";
 var CLIENT = "${client_id}";
@@ -44,11 +83,11 @@ var HOME = location.origin + "/";
 function b64(bytes) {
   return btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-async function signIn() {
+async function signIn(path) {
   var verifier = b64(crypto.getRandomValues(new Uint8Array(32)));
   sessionStorage.setItem("verifier", verifier);
   var hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  location.href = AUTH + "/oauth2/authorize?" + new URLSearchParams({
+  location.href = AUTH + (path === "/signup" ? "/signup?" : "/oauth2/authorize?") + new URLSearchParams({
     response_type: "code", client_id: CLIENT, redirect_uri: HOME, scope: "openid email profile",
     code_challenge_method: "S256", code_challenge: b64(new Uint8Array(hash)) });
 }
@@ -59,10 +98,10 @@ async function finishSignIn() {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "authorization_code", client_id: CLIENT, code: code,
       redirect_uri: HOME, code_verifier: sessionStorage.getItem("verifier") || "" }) });
-  if (res.ok) { sessionStorage.setItem("token", (await res.json()).access_token); }
+  if (res.ok) { sessionStorage.setItem("token", (await res.json()).id_token); }
   history.replaceState(null, "", HOME);
 }
-var msg = document.getElementById("msg");
+var isAdmin = false; var msg = document.getElementById("msg");
 
 function val(id) { return document.getElementById(id).value.trim(); }
 function payload() {
@@ -98,15 +137,54 @@ async function load() {
     var b = document.createElement("button");
     b.textContent = "Delete";
     b.onclick = function () { run(function () { return call("DELETE", "/employees/" + encodeURIComponent(e.empId)); }); };
-    td.appendChild(b);
+    if (isAdmin) { td.appendChild(b); }
     tr.appendChild(td);
     tbody.appendChild(tr);
   });
 }
 
+async function refresh() {
+  if (!sessionStorage.getItem("token")) { return; }
+  var me = await call("GET", "/me");
+  isAdmin = me.roles.indexOf("Admin") >= 0;
+  var canList = isAdmin || me.roles.indexOf("Manager") >= 0;
+  var cv = me.profile && me.profile.resumeKey ? "uploaded" : "not uploaded";
+  document.getElementById("whoami").textContent = "Role: " + me.roles.join(", ") + " | Resume: " + cv;
+  document.getElementById("me").hidden = false;
+  await loadLeaves(me);
+  await loadAudit();
+  await loadReport(me);
+  document.getElementById("form").hidden = !isAdmin;
+  document.getElementById("list").hidden = !canList;
+  if (canList) { await load(); }
+}
+async function loadLeaves(me) {
+  var box = document.getElementById("llist");
+  var boss = me.roles.indexOf("Admin") >= 0 || me.roles.indexOf("Manager") >= 0;
+  var list = await call("GET", "/leaves");
+  box.textContent = list.length ? "" : "No leave requests.";
+  list.forEach(function (l) {
+    var row = document.createElement("p");
+    row.textContent = l.email + " | " + l.from + " to " + l.to + " | " + l.reason + " | " + l.status + " ";
+    if (boss && l.status === "Pending" && l.empId !== me.empId) {
+      ["Approved", "Rejected"].forEach(function (s) {
+        var b = document.createElement("button");
+        b.textContent = s === "Approved" ? "Approve" : "Reject";
+        b.onclick = function () { run(function () { return call("PUT", "/leaves/" + l.empId + "/" + l.leaveId, { status: s }); }); };
+        row.appendChild(b);
+      });
+    }
+    box.appendChild(row);
+  });
+  document.getElementById("leave").hidden = false;
+}
+document.addEventListener("click", function (ev) {
+  if (ev.target.id !== "lapply") { return; }
+  run(function () { return call("POST", "/leaves", { from: val("lfrom"), to: val("lto"), reason: val("lreason") }); });
+});
 async function run(fn) {
   msg.textContent = "";
-  try { await fn(); await load(); } catch (err) { msg.textContent = err.message; }
+  try { await fn(); await refresh(); } catch (err) { msg.textContent = err.message; }
 }
 
 document.getElementById("form").addEventListener("submit", function (ev) {
@@ -125,6 +203,16 @@ document.getElementById("signout").addEventListener("click", function () {
   location.href = AUTH + "/logout?" + new URLSearchParams({ client_id: CLIENT, logout_uri: HOME });
 });
 
+document.getElementById("upload").addEventListener("click", function () {
+  run(async function () {
+    var f = document.getElementById("resume").files[0];
+    if (!f || f.type !== "application/pdf") { throw new Error("Choose a PDF file."); }
+    var r = await call("POST", "/me/resume-url");
+    var res = await fetch(r.uploadUrl, { method: "PUT", headers: { "Content-Type": "application/pdf" }, body: f });
+    if (!res.ok) { throw new Error("Upload failed: " + res.status); }
+  });
+});
+document.getElementById("register").onclick = function () { signIn("/signup"); };
 run(finishSignIn);
 </script>
 </body>

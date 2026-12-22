@@ -26,6 +26,7 @@ resource "aws_lambda_function" "employee_api" {
   environment {
     variables = {
       TABLE_NAME = var.table_name
+      RESUME_BUCKET = "ems-dev-resumes-299284685432-ap-south-2"
     }
   }
 
